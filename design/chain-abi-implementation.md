@@ -95,6 +95,13 @@ Eager translation, and an instantiation charge every call pays (chain ABI 9.2),
 make the cache invisible to consensus. The host reaches wasmi through a small
 internal trait, so an engine change stays local.
 
+Each prepared module has its own wasmi `Engine`. An engine never frees the code
+of a module it has translated, keeps every function type it has seen, and stops
+working after 100 million functions, so one engine shared by every deploy would
+leak and in time fail. With one engine per module, evicting a module frees
+everything translated for it. A module's store is created on that module's
+engine, and the engine keeps no execution stacks between calls.
+
 ### 2.3 Where the code lives
 
 | Crate                                 | Contents                                                                                                                                                                                                                                                                                            | Depends on                                                              |
@@ -290,9 +297,26 @@ After the name check (2.4), the pipeline is chain ABI 3.5 steps 1 and 2, in the
 host (section numbers in it are the ABI's):
 
 1. Size within the module limit (9.3), set below the 2 MiB block limit.
-2. Parse and validate with wasmparser, with the features of 2.2.
-3. Profile: no `start`; at most one table, within the table limit; exactly one
-   memory, maximum within the instance limit, exported as `memory` (3.1, 3.2).
+2. Parse and validate with wasmparser, at one exact version pinned in the
+   workspace, with the features of 2.2. Validity is what that version accepts:
+   it rejects a second table or memory, imported ones included, and with floats
+   off it still accepts the ten conversions that only consume a float in
+   unreachable code (chain ABI 3.1).
+3. Profile: no `start`; the table, if any, within the table limit; one memory
+   defined by the module, maximum within the instance limit, exported as
+   `memory` (3.1, 3.2). A module with no memory, or only an imported one, is
+   rejected here. Then the limits that bound compile cost (9.3): functions per
+   module, locals per function, block nesting depth, and control-flow values.
+   The type-count and type-arity limits are the rules checked out of order: they
+   are judged on the type section as the parser reads it, after the size check
+   and before step 2. The section's declared count is compared with the type
+   limit first, then each type's arity in order, and a module over either is
+   rejected with reason `profile` even if it is otherwise invalid. If the type
+   section cannot be parsed up to the offending type, step 2 decides and the
+   reason is `invalid-wasm`. Validating a body costs time in proportion to the
+   arity of the types it uses, and validating a type section costs memory in
+   proportion to its count, so checking these first keeps the cost of a rejected
+   deploy in proportion to its size.
 4. Imports: each from `stacks-abi-v1` with the name and type the host-interface
    table gives (3.2).
 5. Custom sections: exactly the allowed set with `abi.interface` present (3.4);

@@ -105,13 +105,22 @@ operators).
 
 Rejected at deploy:
 
-- all floating-point types and instructions (no NaN canonicalization questions);
+- all floating-point types, and every instruction that produces or operates on a
+  floating-point value (no NaN canonicalization questions). The ten conversions
+  that only consume one (`i32.trunc_f32_s` and the other seven `trunc`
+  operators, `i32.reinterpret_f32`, and `i64.reinterpret_f64`) are accepted in
+  unreachable code, where they validate and can never execute;
 - SIMD, threads, reference types (`externref`), exceptions, multiple memories,
   memory64, tail calls, and any later proposal not listed above;
 - a `start` function (initialization is an explicit export, section 3.3);
 - a table with more initial entries than the table limit (section 9.3). Wasm 1.0
   allows at most one table, of `funcref`, and gives the module no way to grow
-  it.
+  it;
+- more types than the type limit, a function type with more parameters or more
+  results than the type-arity limit, more functions than the function limit, a
+  function that declares more locals than the locals limit, a function body that
+  nests blocks deeper than the depth limit, or more control-flow values than the
+  control-flow limit (section 9.3).
 
 A later ABI version may allow more; a module states the version it targets
 (section 11). The likely direction is the deterministic profile of the Wasm
@@ -1329,10 +1338,15 @@ example by caching state, but the charge does not depend on it.
   element they copy, fill, or initialize. Growing memory is charged per page.
 - **Host functions.** Each has a base charge plus a per-byte charge on its
   inputs and outputs.
-- **Storage.** Reads and writes are charged per access and per byte, priced so
-  that a block spent entirely on them stays within what nodes can read, write,
-  and keep. Writes are priced well above computation for that reason: there is
-  no separate limit on state growth.
+- **Storage.** Reads and writes are charged per access and per byte, at four
+  separate prices: per read, per write, per byte read, and per byte written. The
+  price of an access covers finding the entry in the chain's state and, for a
+  write, the state the chain adds to hold the entry, whatever the size of its
+  value. An access to a value of bounded size (a balance, a supply, an owner) is
+  charged per access only. The prices are set so that a block spent entirely on
+  storage stays within what nodes can read, write, and keep. Writes are priced
+  well above reads and computation for that reason: there is no separate limit
+  on state growth.
 - **Instantiation.** Each call is charged per byte of the callee module, in
   place of legacy `LoadContract`.
 
@@ -1356,6 +1370,12 @@ are configurable; the schedule and 9.3 fix them, and no node sets its own.
 | Transaction memory          | 64 MiB              | sum over live instances; caps depth × instance memory              |
 | Wasm stack                  | TBD                 | in schedule-defined units, enforced by deploy-time instrumentation |
 | Module size                 | TBD                 | the only bound on a contract's size                                |
+| Types per module            | 4,096               | entries of the type section, duplicates included                   |
+| Type arity                  | 32                  | parameters, and results, of each function type; covers block types |
+| Functions per module        | 10,000              | imported and defined                                               |
+| Locals per function         | 1,024               | locals a body declares; parameters not counted                     |
+| Block nesting depth         | 1,024               | open `block`, `loop`, and `if` frames in a function body           |
+| Control-flow values         | 1,000,000           | per module; values that blocks and branches carry, defined below   |
 | NFT identifier              | 1 MiB               | bytes per identifier                                               |
 | Storage key                 | 1 KiB               | bytes per key                                                      |
 | Storage value               | 1 MiB               | bytes per value                                                    |
@@ -1367,7 +1387,7 @@ are configurable; the schedule and 9.3 fix them, and no node sets its own.
 | Fuel per read-only query    | node's choice       | 9.1                                                                |
 | Event bytes per transaction | TBD                 | live events only (8.3); `events-exceeded` (10.2)                   |
 
-Two of these need care beyond a number:
+Three of these need care beyond a number:
 
 - **Stack.** wasmi's stack limits (value stack height and recursion depth) are
   in the engine's own units, which depend on how it translates code and may
@@ -1377,6 +1397,24 @@ Two of these need care beyond a number:
   maximum.
 - **Memory.** Without a transaction cap, 64 nested instances at 16 MiB each is 1
   GiB. Growth is charged in fuel, and the cap is a runtime error.
+- **Compile cost.** Types per module, type arity, functions per module, locals
+  per function, block nesting depth, and control-flow values bound the work and
+  memory of validating and translating a module, so that both stay in proportion
+  to its size and the per-byte deploy charge (9.2) covers them. Without them a
+  small module can declare tens of thousands of locals in a few bytes, or branch
+  to a label that carries a thousand values. A module over any of them is
+  rejected at deploy (3.1).
+
+  The control-flow values of a module are the sum, over every function body, in
+  reachable and unreachable code alike, of: the parameters plus the results of
+  the block type of each `block`, `loop`, and `if`; the arity of the target
+  label of each `br` and `br_if`; the label arity of every entry of each
+  `br_table`, repeated labels and the default included; and the function's
+  results for each `return`. A label's arity is what a branch to it carries: the
+  results of a `block` or `if`, the parameters of a `loop`, and the function's
+  results for the body's own label. No other instruction counts, `call`,
+  `call_indirect`, `else`, and `end` included, so code whose blocks and branches
+  carry no values counts zero.
 
 ## 10. Outcomes and errors
 
@@ -1592,3 +1630,16 @@ Adopting this proposal changes the following. None of the changes is made yet.
    aligned fields) so that conversion is cheap or unnecessary, at the cost of
    SIP-005 compatibility
    ([08-value-interpretation.md](08-value-interpretation.md) section 3).
+8. **Rewarding released state.** Making writes expensive discourages growing the
+   state; the complement is to reward a transaction for shrinking it, by
+   deleting storage entries or burning NFTs. Nothing here does so yet, for three
+   reasons. A delete does not free anything today: it is a write to the chain's
+   state like any other, so a reward needs a state design in which removing an
+   entry lets nodes drop data, and that design decides what counts as released
+   (entries, value bytes, key bytes). A credit against the transaction's fee is
+   the direct reward, but the whole fee goes to the miner (9.1), so the credit
+   comes out of the miner's fee and a miner can no longer rank a transaction by
+   its rate and limit alone. And measuring what an overwrite releases needs the
+   length of the old value, which costs every `kv_set` a read. Adding the reward
+   later changes the charge formulas and the schedule at an epoch, not any host
+   function's signature.
