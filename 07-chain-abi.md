@@ -359,13 +359,13 @@ Wasm type is the concatenation:
 | `out<N>`    | `i32 ptr`            | the host writes exactly `N` bytes; a `u128` result is written as 16 bytes, little-endian                                               |
 | `buf`       | `i32 ptr`, `i32 cap` | the host writes at most `cap` bytes and returns the length; what it writes (an encoded principal, or raw bytes) is stated per function |
 
-| Result   | Wasm result | Meaning                                                                                                                   |
-| -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
-| none     | none        |                                                                                                                           |
-| `len`    | `i32`       | the number of bytes written to the `buf`, with the short-buffer rule of 5.3; `-1` means "none" where the function says so |
-| `status` | `i32`       | `0` for success, otherwise one of the codes listed with the function                                                      |
-| `bool`   | `i32`       | `1` for true, `0` for false                                                                                               |
-| `i32`    | `i32`       | an integer, as the function describes                                                                                     |
+| Result   | Wasm result | Meaning                                                                                                                     |
+| -------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| none     | none        |                                                                                                                             |
+| `len`    | `i32`       | the number of bytes written to the `buf`, with the short-buffer rule of 5.3; `NONE` means "none" where the function says so |
+| `status` | `i32`       | `0` for success, otherwise one of the codes listed with the function                                                        |
+| `bool`   | `i32`       | `1` for true, `0` for false                                                                                                 |
+| `i32`    | `i32`       | an integer, as the function describes                                                                                       |
 
 For example, `stx_burn(amount: u128, from: principal) -> status` is imported
 with Wasm type `(param i64 i64 i32 i32) (result i32)`.
@@ -379,6 +379,12 @@ with Wasm type `(param i64 i64 i32 i32) (result i32)`.
 - An index argument (`token`, `event`, `kind`) outside its range is a
   `bad-host-argument` runtime error.
 - Every host function has a charge (section 9.2).
+- `NONE` is `-2^31`, the least `i32`. Every value a `len` function returns is
+  far shorter than `2^31` bytes (a principal, or a value bounded by a limit of
+  9.3), so no negated length is `NONE`, and a module can always tell "none" from
+  a `buf` that is too short.
+- Only `call` keeps a result that does not fit (5.3); any other function writes
+  nothing to a short `buf`, and the module calls it again with a larger one.
 
 ### 6.2 Functions
 
@@ -459,7 +465,8 @@ frame. Frame-scoped.
 sponsor(out: buf) -> len
 ```
 
-Writes the encoded sponsor, or returns `-1` if the transaction is not sponsored.
+Writes the encoded sponsor, or returns `NONE` if the transaction is not
+sponsored.
 
 ##### `contract`
 
@@ -538,7 +545,7 @@ Whether the chain is a regtest environment.
 
 Lookups of Stacks blocks, tenures, and burn blocks by height. They are total:
 each reports a height the host cannot serve through its result, as status `1` or
-as `-1` for a function that writes a `buf`, and no height is ever a runtime
+as `NONE` for a function that writes a `buf`, and no height is ever a runtime
 error or a reason to drop the transaction. Like the context values, each field
 is its own function, so a later ABI version can add one without changing a
 layout.
@@ -654,9 +661,9 @@ burn_block_pox_addr(height: u128, index: i32, out: buf) -> len
 ```
 
 Writes PoX reward address `index` of the burn block at `height`: its version
-byte, then its hash bytes (at most 32), as raw bytes. Returns `-1` if the height
-is not served or the block has no address at `index`. A block has at most two
-addresses, so an `index` above 1 is `bad-host-argument`.
+byte, then its hash bytes (at most 32), as raw bytes. Returns `NONE` if the
+height is not served or the block has no address at `index`. A block has at most
+two addresses, so an `index` above 1 is `bad-host-argument`.
 
 ##### `burn_block_pox_payout`
 
@@ -679,7 +686,7 @@ longer than the storage value limit (section 9.3), is `bad-host-argument`.
 kv_get(key: bytes, out: buf) -> len
 ```
 
-Writes the value stored under `key`, or returns `-1` if there is no entry.
+Writes the value stored under `key`, or returns `NONE` if there is no entry.
 
 ##### `kv_has`
 
@@ -817,7 +824,7 @@ Changes the owner of `id` from `from` to `to`.
 nft_owner(token: i32, id: bytes, out: buf) -> len
 ```
 
-Writes the encoded owner of `id`, a `principal`, or returns `-1` if `id` does
+Writes the encoded owner of `id`, a `principal`, or returns `NONE` if `id` does
 not exist.
 
 ##### `stx_transfer`
