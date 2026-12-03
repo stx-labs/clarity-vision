@@ -1169,7 +1169,9 @@ value's bytes as given (4.2). Token state is keyed by contract, token name, and,
 for NFTs, the identifier's bytes. Legacy uses serde JSON for principals in
 token-balance keys and for persisted type metadata; nothing here depends on a
 language's in-memory representation. The concrete key strings and the encoding
-of balances and supplies are the chain's choice, made once.
+of balances and supplies are the chain's choice, made once. Whatever they are,
+state is committed under a fixed-size hash of each key, so the length of a
+storage key or an NFT identifier does not change what is stored.
 
 ### 8.2 Asset map
 
@@ -1353,8 +1355,10 @@ example by caching state, but the charge does not depend on it.
   inputs and outputs.
 - **Storage.** Reads and writes are charged per access and per byte, at four
   separate prices: per read, per write, per byte read, and per byte written. The
-  price of an access covers finding the entry in the chain's state and, for a
-  write, the state the chain adds to hold the entry, whatever the size of its
+  bytes are the value's: a storage key or an NFT identifier is charged only as a
+  host-function input, since its length does not change what is stored (8.1).
+  The price of an access covers finding the entry in the chain's state and, for
+  a write, the state the chain adds to hold the entry, whatever the size of its
   value. An access to a value of bounded size (a balance, a supply, an owner) is
   charged per access only. The prices are set so that a block spent entirely on
   storage stays within what nodes can read, write, and keep. Writes are priced
