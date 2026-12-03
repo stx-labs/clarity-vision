@@ -177,9 +177,11 @@ text, which never starts with byte `00`, so the two never share a row.
 `RollbackWrapper`. An edit may now carry a precomputed leaf, which
 `ClarityBackingStore::put_all_data` uses, in every implementation (MARF,
 `EphemeralMarfStore` for simulate and replay, both in-memory stores, SQLite,
-null, the test `RecordingStore`). Reads are unchanged; a `/v2/clarity/marf`
-proof consumer hashes the decoded row. The cost is a type change in
-`RollbackWrapper`'s edits and lookup map and a branch per store, about a week.
+null, the test `RecordingStore`). Reads are unchanged, except that each store
+also serves a key's leaf alone, for `kv_has` and `kv_delete` (2.12): a MARF
+store from the trie, any other from its row; a `/v2/clarity/marf` proof consumer
+hashes the decoded row. The cost is a type change in `RollbackWrapper`'s edits
+and lookup map and a branch per store, about a week.
 
 **Why not legacy's keys.** They would freeze serde-JSON principals in balance
 keys, JSON balances, NFT identifiers of up to 1 MiB as hex inside keys, and a
@@ -225,7 +227,9 @@ stake and PoX-action entries `pox-locking` logs reach Wasm frames untranslated.
   burns, FT and NFT outflows (burns as the burner's outflows), stakes, and PoX
   actions. It gains FT and NFT mints, recorded by the Wasm host for events and
   chain ABI 8.2 (nothing evaluates them: a mint is not outgoing), and raw-byte
-  NFT identifiers for Wasm tokens. Legacy code records what it records today.
+  NFT identifiers for Wasm tokens. Legacy code records what it records today,
+  and each NFT entry also keeps its identifier's hash (2.12), which changes no
+  legacy outcome.
 - **Post-conditions.** `check_transaction_postconditions` in
   `crates/stacks-transactions` evaluates every payload; for a byte identifier it
   compares the SIP-005 serialization of the post-condition's value. The wire
@@ -234,7 +238,8 @@ stake and PoX-action entries `pox-locking` logs reach Wasm frames untranslated.
 - **Allowances.** Legacy's `check_allowances` and `Allowance` move from
   `clarity/src/vm/functions/post_conditions.rs` into `stacks-transactions`. Wasm
   `frame_close(1)`, `as-contract?`, and `restrict-assets?` call it over the same
-  map, so each sees the other runtime's movements.
+  map, so each sees the other runtime's movements; for a Wasm frame it looks NFT
+  identifiers up by that hash (2.12).
 
 This meets chain ABI 7.2 and 8.4 as written: allowance kinds and the returned
 index (first violated, or 128), post-condition kinds, codes, coverage, the three
@@ -319,10 +324,12 @@ host (section numbers in it are the ABI's):
    deploy in proportion to its size.
 4. Imports: each from `stacks-abi-v1` with the name and type the host-interface
    table gives (3.2).
-5. Custom sections: exactly the allowed set with `abi.interface` present (3.4);
-   the other two are bounded only by the module size and never decoded.
-6. `abi.interface` decodes and validates (4.1), its `abi-version` matches the
-   import module (11), and the exports match it (3.3).
+5. Custom sections: exactly the allowed set, each at most once, with
+   `abi.interface` present (3.4); the other two are bounded only by the module
+   size and never decoded.
+6. `abi.interface` decodes and validates (4.1), its `abi-version` is 1, the
+   version the import module name carries (11), whether or not the module
+   imports anything, and the exports match it (3.3).
 7. Stack instrumentation (2.11), then `Module::new`; a wasmi error is a
    rejection with reason `engine`.
 
@@ -361,12 +368,13 @@ bytes, and injected instructions are charged like any other.
 Fuel schedule v1 is one versioned structure in `stacks-abi`. It names the wasmi
 and stack-pass versions and holds: the operator prices and
 `bytes_copied_per_fuel`; per host function, a base charge and charges per input
-and output byte; storage prices per read, per write, and per raw byte;
-instantiation prices per module byte, initial memory page, and initial table
-entry; intrinsic prices per transaction byte, per signature, and per deployed
-module byte for validation and compilation (computable before validation, chain
-ABI 3.5); and the tenure fuel limit and conversion constants (2.13). The limits
-of chain ABI 9.3 are fixed per ABI version instead (section 10).
+and output byte; storage prices per read, per write, per byte read, and per byte
+written; a price per frame entry; instantiation prices per module byte, initial
+memory page, and initial table entry; intrinsic prices per transaction byte, per
+signature, and per deployed module byte for validation and compilation
+(computable before validation, chain ABI 3.5); and the tenure fuel limit and
+conversion constants (2.13). The limits of chain ABI 9.3 are fixed per ABI
+version instead (section 10).
 
 A host function charges its inputs from their lengths before any work, and its
 outputs before writing them. wasmi 2.0 has no public charge call, so the host
@@ -384,6 +392,55 @@ the host's. The host records which bound set the fuel (2.13):
 | An error a host function returns                                                                                                     | the class it carries                |
 | Any other trap                                                                                                                       | `trap`                              |
 | `OutOfSystemMemory`, a host panic                                                                                                    | not an outcome; 2.16                |
+
+**Charge formulas.** The host-interface table (2.15) gives each function's
+charge as a sum of terms over eight prices: a base, a price per input byte, and
+a price per output byte, each per function; and a price per read, per write, per
+byte read, per byte written, and per frame entry, shared by every function
+(chain ABI 9.2). A stored value of bounded size (a balance, a supply, a cap, an
+NFT's owner) has no per-byte storage term, so the price of one access covers the
+largest such value.
+
+- **Closing a frame.** A commit merges the frame's buffered writes, asset-map
+  entries, and events into its parent, and a discard undoes its writes, so the
+  work grows with what the frame holds, and an entry is merged again at each
+  enclosing frame that closes. Module-opened frames have no depth limit, so no
+  price paid when an entry is recorded can cover its merges. `frame_close` is
+  charged, before it does anything, the price per frame entry times the frame's
+  entries, and closing a callee's frame is charged the same: to `call`,
+  whichever runtime the callee is in, and to the callee's fuel when legacy
+  reached it. A frame's entries are counted, not measured: each buffered write,
+  data or metadata, a delete included and a key written twice counting twice;
+  each asset-map entry, one per asset operation, stake, or PoX action (chain ABI
+  8.2), whichever runtime recorded it; and each event. A host function adds the
+  writes the host-interface table states for it (2.15), whether or not it makes
+  each; a legacy callee adds the writes it buffers, which makes legacy's write
+  count per operation consensus from the epoch, pinned by vectors. Each frame
+  keeps its count, and a commit adds it to the parent's. A commit moves entries
+  rather than copying them, and a write is undone at most once, at a price its
+  write paid by length, so the price covers an entry of any size. An allowance
+  check reads each of the owner's entries once. It finds a moved NFT identifier
+  by the SHA-512/256 of its bytes (for a legacy entry, its SIP-005 encoding),
+  computed once when the entry is recorded and kept in it, in a set of the
+  listed identifiers' hashes that `frame_open` builds as it decodes the
+  descriptor it charges. The Wasm host has the hash from the state key (2.5);
+  legacy serializes the identifier for its own state key in the same operation,
+  whose cost already grows with the identifier's size. Equal hashes stand for
+  equal bytes, as in the state key. Legacy's list search would compare every
+  moved identifier, byte by byte, with every listed one at each level, and the
+  descriptor does not bound how many it lists.
+- **Existence.** `kv_has` is charged a read without the value's length (chain
+  ABI 6.2), and `kv_delete` a read and a write, and neither reads more: they
+  look the key up as `kv_get` does, pending writes first unless under
+  `at-block`, but take only the entry's leaf, from the pending edit or from the
+  store, and compare it with the deleted form's leaf, a constant. They never
+  fetch the side-store row, which holds the whole value (2.5). `kv_delete`
+  writes the deleted form only when an entry existed, so a delete of an absent
+  key leaves the state unchanged; its write is charged either way, as the worst
+  case (chain ABI 9.2). Charging the stored bytes would make an existence check
+  cost as much as a read of the value, and a delete pay for the value it
+  discards; a separate side-store field for the tag would be a schema change the
+  leaf makes unnecessary.
 
 The resource limiter is the host's own: wasmi's `StoreLimits` with
 `trap_on_grow_failure` reports fuel exhaustion inside `memory.grow` as
@@ -601,11 +658,16 @@ receipt (2.16):
 | Legacy contract-call payload to a Wasm contract | What a missing contract gets today: the mempool rejects it (`NoSuchContract`); in a block, included with the runtime `NoSuchContract` error, fee paid (2.14)                                                                                       |
 | Wasm call payload to a legacy contract          | Failed before execution, `no-such-function`                                                                                                                                                                                                        |
 | `ft_set_cap` outside `init`, or twice           | `bad-host-argument`                                                                                                                                                                                                                                |
+| `ft_set_cap` below the supply already minted    | `bad-host-argument`                                                                                                                                                                                                                                |
 | `ft_mint` past the cap, or a supply past `u128` | New class `supply-exceeded`                                                                                                                                                                                                                        |
 | Limits and R7                                   | The limits of 9.3 are fixed per ABI version; prices, the tenure fuel limit, and the read-only query limit (node setting) may move                                                                                                                  |
 | Read-only query naming a public function        | Runs in a read-only frame; a write is `read-only-violation` (chain ABI 5.1)                                                                                                                                                                        |
 | Context values                                  | Those of legacy `stacks-block-height`, `burn-block-height`, `tenure-height`, `stacks-block-time`, `stx-liquid-supply`, and `chain-id`, read through the same `ClarityDatabase` methods                                                             |
 | Served heights, reward maturity                 | Exactly what legacy `get-stacks-block-info?`, `get-tenure-info?`, and `get-burn-block-info?` serve at the same height, through the same `HeadersDB` and `BurnStateDB` methods; maturity as `block-reward`'s; heights of 2³² or more are not served |
+| A custom section that appears twice             | Rejected, reason `custom-sections` (2.10): a node and a tool could read two `abi.interface` sections differently                                                                                                                                   |
+| An interface function named `init` or `memory`  | Rejected, reason `interface`: `memory` can never be a function export, and `init` would make deploy-time code a public entry point anyone can call again                                                                                           |
+| The same name in `fts` and `nfts`               | Allowed: the lists are separate namespaces, their state keys differ (2.5), and a post-condition names the kind of asset                                                                                                                            |
+| `stx_burn`                                      | Lowers the liquid supply, as legacy `stx-burn?` does                                                                                                                                                                                               |
 | `ed25519_verify`                                | Strict verification (`verify_strict`), which also rejects small-order and non-canonical points                                                                                                                                                     |
 
 ## 3. Architecture
@@ -896,11 +958,15 @@ Changes to 07 and 08 this design relies on. E6 applies them.
 | 07 2, 3.4, 13 Q4; 08 1, 5.3, 9 Q1 | The bridge reads and validates `abi.types`                                                  | The chain never reads `abi.types` or runs a legacy interface mapping; Wasm calls any legacy contract and legacy calls Wasm only through a trait (2.14). 08 question 1: no                                                                                                                                             | Decision on bridge scope                                   |
 | 08 3                              | "There is no sanitizing and no untyped decoding"                                            | Except the bridge's argument decoding into a legacy callee: untyped SIP-005, each value re-encoding to its bytes, then legacy's runtime type check (which admits form feed)                                                                                                                                           | Legacy decodes self-describing values                      |
 | 07 3.4                            | `abi.types`, `abi.provenance` validated "only for size"                                     | Bounded only by the module size limit                                                                                                                                                                                                                                                                                 | No separate limits exist                                   |
+| 07 3.4                            | "Any other custom section, including `name`, is rejected"                                   | So is a section that appears twice                                                                                                                                                                                                                                                                                    | Two interfaces could be read differently                   |
+| 07 3.3, 4.1                       | Any valid name is a function name                                                           | `init` and `memory` are not function names                                                                                                                                                                                                                                                                            | They are the reserved exports of 3.3                       |
 | 07 3.5, 10.1                      | "A failed deploy … pays its charges"; outcome row cites 5.1 only                            | A deploy rejected in steps 1–2 is "failed before execution", with a reason code in the receipt                                                                                                                                                                                                                        | Rejection had no outcome row                               |
 | 07 5.1                            | "Simulating a public function is a separate query that runs a public frame and discards it" | No such query in v1: a read-only query naming a public function runs it in a read-only frame; `/v3/transactions/simulate` (operator-authorized) runs a whole transaction                                                                                                                                              | No existing endpoint fits                                  |
 | 07 5.4                            | "The chain does not validate the values that cross a call boundary"                         | Except at the legacy bridge: a legacy callee's arguments are decoded, re-encoded, and type-checked by legacy, and a Wasm callee's result is decoded against the trait's return type (2.14)                                                                                                                            | Legacy checks its own values                               |
-| 07 6.2 `ft_set_cap`, `ft_mint`    | "Otherwise a runtime error"; "Exceeding the supply cap is a runtime error"                  | `ft_set_cap` misuse is `bad-host-argument`; a cap or `u128` supply overflow is a new class `supply-exceeded`                                                                                                                                                                                                          | Classes were unnamed                                       |
+| 07 6.2 `ft_set_cap`, `ft_mint`    | "Otherwise a runtime error"; "Exceeding the supply cap is a runtime error"                  | `ft_set_cap` misuse, including a cap below the supply already minted, is `bad-host-argument`; a cap or `u128` supply overflow is a new class `supply-exceeded`                                                                                                                                                        | Classes were unnamed                                       |
+| 07 6.2 `stx_burn`                 | "Burns `amount` uSTX from `from`"                                                           | And lowers the liquid supply by `amount`                                                                                                                                                                                                                                                                              | What legacy does; `liquid_supply` reads it                 |
 | 07 6.2 `contract_hash`            | The hash of "the contract's module"                                                         | For a legacy contract, the committed hash of its source                                                                                                                                                                                                                                                               | Legacy contracts have no module                            |
+| 07 6.2 `kv_delete`                | "Removes the entry under `key`; returns whether it existed"                                 | Charged a read without the value's length and a write; writes the deleted form only when an entry existed                                                                                                                                                                                                             | A delete reads no value; an absent key stays absent        |
 | 07 6.2 `ed25519_verify`           | RFC 8032                                                                                    | Strict verification, rejecting small-order and non-canonical points                                                                                                                                                                                                                                                   | What `stacks-common` implements                            |
 | 07 7.3                            | Contract unit; depth 64                                                                     | Legacy-to-legacy keeps the (contract, function) rule; depth counts frames of both runtimes                                                                                                                                                                                                                            | Deployed legacy behaviour                                  |
 | 07 7.1, 8.3                       | "Events of a read-only frame are kept"; events named from the interface                     | A legacy `print` inside a Wasm transaction is a contract event named `print`; a legacy callee's read-only calls drop their events as legacy does                                                                                                                                                                      | Legacy callees still print                                 |
@@ -909,8 +975,11 @@ Changes to 07 and 08 this design relies on. E6 applies them.
 | 07 9.1, 9.3, 10.1                 | "A block has one fuel limit"; "Fuel per block"; "does not fit the block"                    | One fuel limit per tenure, reset by a full tenure extend; legacy transactions consume fuel by the conversion of 2.13                                                                                                                                                                                                  | Nakamoto budgets per tenure                                |
 | 07 9.1, 10.1                      | Maximum fee `fuel-limit × fuel-rate / 10^6`; the invalid list                               | The maximum fee is rounded up; one over `u64`, and a deploy to an existing name, are invalid (2.4, 2.8)                                                                                                                                                                                                               | Fee field is `u64`; names checked where legacy checks them |
 | 07 9.2 execution                  | Each operator consumes its fuel                                                             | Charged when its region is entered, as the pinned engine defines; bulk and growth by one byte ratio                                                                                                                                                                                                                   | How wasmi meters                                           |
+| 07 9.2 host functions             | "A base charge plus a per-byte charge on its inputs and outputs"                            | Closing a frame, by `frame_close` or a callee's return, is also charged per entry the frame holds                                                                                                                                                                                                                     | Its work grows with the frame                              |
 | 07 9.2 instantiation              | Per callee module byte                                                                      | Also per initial memory page and per initial table entry                                                                                                                                                                                                                                                              | Initial memory was free                                    |
 | 07 9.3, R7                        | Wasm stack "in schedule-defined units"                                                      | All 9.3 limits are fixed per ABI version; the stack limit is per contract frame; only prices, the tenure fuel limit, and the node's query limit move                                                                                                                                                                  | R7: semantics never move                                   |
+| 07 9.3                            | Table entries, Wasm stack, module size, and event bytes per transaction are TBD             | 16 Ki entries, 64 Ki units, 1 MiB, and 4 MiB                                                                                                                                                                                                                                                                          | Values for ABI v1                                          |
+| 07 11                             | "The interface section's `abi-version` must match" the import module name                   | `abi-version` is the version the chain accepts and every import's module name carries; a module with no imports still states it                                                                                                                                                                                       | A module need not import anything                          |
 | 07 10.2                           | 13 classes                                                                                  | Add `supply-exceeded` and `legacy-error` (a legacy callee's argument or runtime error in a Wasm transaction)                                                                                                                                                                                                          | Outcomes with no class                                     |
 | 07 13                             | Seven open questions                                                                        | Q1 answered (2.13), the premium's value at E6, blocking activation; Q2 left open, additive in a new ABI version; Q3 deferred to M5; Q4 answered (2.14, first row); Q5 left open, additive (section 9); Q6 answered by the Rust table in `stacks-abi` (2.15); Q7 left open, additive as new functions, measured by E2b | Close or place each                                        |
 | 08 9                              | Two open questions                                                                          | Q1 answered no (first row); Q2 left open, additive as a new `emit` variant in a new ABI version                                                                                                                                                                                                                       | Close or place each                                        |
