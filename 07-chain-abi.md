@@ -1352,7 +1352,13 @@ example by caching state, but the charge does not depend on it.
   out. Bulk-memory and table operators (3.1) also consume fuel per byte or
   element they copy, fill, or initialize. Growing memory is charged per page.
 - **Host functions.** Each has a base charge plus a per-byte charge on its
-  inputs and outputs.
+  inputs and outputs. Closing a frame, by `frame_close` or a callee's return, is
+  also charged, before anything is merged or undone, a price per entry the frame
+  holds: each buffered write, asset-map entry, and event (7.1). A commit merges
+  them into the parent and a discard undoes the writes, so the work grows with
+  the frame, and an entry is merged again at each enclosing frame that closes.
+  Module-opened frames have no depth limit (7.3), so no price paid when an entry
+  is recorded can cover its merges.
 - **Storage.** Reads and writes are charged per access and per byte, at four
   separate prices: per read, per write, per byte read, and per byte written. The
   bytes are the value's: a storage key or an NFT identifier is charged only as a
