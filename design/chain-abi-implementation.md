@@ -104,12 +104,12 @@ engine, and the engine keeps no execution stacks between calls.
 
 ### 2.3 Where the code lives
 
-| Crate                                 | Contents                                                                                                                                                                                                                                                                                            | Depends on                                                              |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `crates/stacks-abi` (new)             | The definition: the host-interface table (2.15); codecs for names and principals (chain ABI 2), `abi.interface` (4.1), and allowance descriptors (7.2); limits (9.3), error classes (10.2), status codes (6.2), deploy rejection reasons (2.10); event size (8.3); the fuel schedule as data (2.12) | `stacks-common`, `clarity-types`                                        |
-| `crates/stacks-wasm-host` (new)       | The runtime: engine trait and wasmi configuration, deploy pipeline, stack pass, the 66 host functions over a `ChainState` trait (3.1), frames and fuel on the host side, an in-memory `ChainState`, and the ABI vector runner                                                                       | `stacks-abi`, `stacks-transactions`, `clarity-types`, wasmi, wasmparser |
-| Existing crates                       | `clarity-types`: the asset map extension; `stacks-transactions`: the shared post-condition evaluator and allowance check (2.7); `stacks-codec`: the new payloads (2.8); `clarity`: the commitment and key forms and a dispatch hook (2.4, 2.5, 2.14)                                                |                                                                         |
-| stackslib, stacks-node, stacks-signer | `ChainState` over `GlobalContext`; transaction processing, fees, mempool, miner, tenure budget, receipts, events, RPC, epoch gating                                                                                                                                                                 | the above                                                               |
+| Crate                                 | Contents                                                                                                                                                                                                                                                                                                                                                           | Depends on                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `crates/stacks-abi` (new)             | The definition: the host-interface table (2.15); codecs for names and principals (chain ABI 2), `abi.interface` (4.1), and allowance descriptors (7.2); limits (9.3), error classes (10.2), status codes (6.2), deploy rejection reasons (2.10); event size (8.3); the fuel schedule as data (2.12); the ABI vector format, its parser, and its runner (section 5) | `stacks-common`, `clarity-types`                                        |
+| `crates/stacks-wasm-host` (new)       | The runtime: engine trait and wasmi configuration, deploy pipeline, stack pass, the 66 host functions over a `ChainState` trait (3.1), frames and fuel on the host side, an in-memory `ChainState`, and the backend the ABI vector runner drives                                                                                                                   | `stacks-abi`, `stacks-transactions`, `clarity-types`, wasmi, wasmparser |
+| Existing crates                       | `clarity-types`: the asset map extension; `stacks-transactions`: the shared post-condition evaluator and allowance check (2.7); `stacks-codec`: the new payloads (2.8); `clarity`: the commitment and key forms and a dispatch hook (2.4, 2.5, 2.14)                                                                                                               |                                                                         |
+| stackslib, stacks-node, stacks-signer | `ChainState` over `GlobalContext`; transaction processing, fees, mempool, miner, tenure budget, receipts, events, RPC, epoch gating                                                                                                                                                                                                                                | the above                                                               |
 
 The new crates follow `crates/stacks-transactions`: no node dependency, a
 `wasm-web` feature for browser builds (`stacks-abi` needs only `clarity-types`
@@ -731,12 +731,17 @@ the node's limit; everything discarded.
 
 ## 5. Testing
 
-- **ABI vectors** ([04-spec-plan.md](../04-spec-plan.md)) in the common format
-  of clarity-wasm issue 913: a module in text format, chain actions with
-  context, and the expected outcome (deploy reason, flag and bytes, events,
-  asset map, class, fuel). The runner runs them in memory and the node runs the
-  same files through the transaction path. Vectors cite rule ids, and the runner
-  reports rules, host functions, and classes no vector reaches.
+- **ABI vectors** ([04-spec-plan.md](../04-spec-plan.md)) in the format
+  `stacks-abi` defines (`crates/stacks-abi/vectors/README.md`), which is the
+  proposal for the common format of clarity-wasm issue 913: a module in text
+  format or bytes, the state of a chain, steps on it, and the expected outcome
+  of each (deploy reason, flag and bytes, events, class, fuel). An asset event
+  is an asset-map entry, so a step's events also state its asset map. The parser
+  and the runner are in `stacks-abi`, so that every implementation that runs the
+  vectors needs only a backend: the host runs them in memory, and the node runs
+  the same files through the transaction path. The runner reports the host
+  functions and classes no vector reaches. Vectors cite rule ids, and the runner
+  reports rules no vector reaches, once 07 has rule ids (E7).
 - **Consensus tests** in `stackslib/src/chainstate/tests/consensus.rs` for every
   C and D item, including an invalid Wasm transaction in a block, a tenure at
   the fuel limit, and the extend rules.
@@ -772,7 +777,7 @@ marks a section of this document.
 | A4b | Allowance descriptor codec; `check_allowances` moved to `stacks-transactions` and shared                                                                             | 7.2, §2.7       | 1    | A4a        |
 | A5  | `check_transaction_postconditions` over byte identifiers; the 8.4 vectors against it                                                                                 | 8.4, §2.7       | 1    | A4a        |
 | A6  | Schedule v1 as data with placeholder values (2.12), mapped onto wasmi's operator table and copy ratio                                                                | 9.2, §2.12      | 1    | A3a        |
-| A7  | Vector runner implementing issue 913's format; coverage by host function and class                                                                                   | spec plan       | 1    | A3a        |
+| A7  | Vector format, parser, and runner in `stacks-abi`; coverage by host function and class                                                                               | spec plan       | 1    | A3a        |
 
 ### M2 — The host runs a module in memory
 
@@ -900,9 +905,9 @@ with the slice prioritised, gives:
 | 4         | week 7      | week 15  | week 18 | week 21 |
 
 These are model outputs that assume each item takes its stated size. They
-exclude the external gates: issue 913's format, H1's agreement, the SIP reviews,
-G2, and the compiler for the final freeze. Until C4e, every engineer works on
-the host and the slice; the node and bridge tracks separate after it.
+exclude the external gates: H1's agreement, the SIP reviews, G2, and the
+compiler for the final freeze. Until C4e, every engineer works on the host and
+the slice; the node and bridge tracks separate after it.
 
 ## 7. Risks
 
