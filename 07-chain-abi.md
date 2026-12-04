@@ -70,10 +70,15 @@ question 4).
 
 ### 2.1 Names
 
-| Kind                             | Grammar                                                                       | Length      |
-| -------------------------------- | ----------------------------------------------------------------------------- | ----------- |
-| Function, token, and event names | ASCII letters, digits, and `- _ ! ? + < > = / * ^`, not starting with a digit | 1–128 bytes |
-| Contract names                   | an ASCII letter, then letters, digits, `-`, `_`                               | 1–40 bytes  |
+| Kind                             | Grammar                                                                        | Length      |
+| -------------------------------- | ------------------------------------------------------------------------------ | ----------- |
+| Function, token, and event names | ASCII letters, digits, and `- _ ! ? + < > = / * ^`, not starting like a number | 1–128 bytes |
+| Contract names                   | an ASCII letter, then letters, digits, `-`, `_`                                | 1–40 bytes  |
+
+A name starts like a number when it begins with a digit, or with `u`, `-`, `+`,
+`-u`, or `+u` followed by a digit: `7x`, `u1`, `-9`, and `+u1x` are not names,
+and `u`, `-x`, and `u-1` are. This is the language's rule for an identifier
+([spec/02-core-language.md](spec/02-core-language.md) section 2.2).
 
 Every source language shares these rules. One contract-name limit applies
 everywhere: in deploys, in principals, and on the wire. Legacy has 40 at deploy
@@ -105,13 +110,22 @@ operators).
 
 Rejected at deploy:
 
-- all floating-point types and instructions (no NaN canonicalization questions);
+- all floating-point types, and every instruction that produces or operates on a
+  floating-point value (no NaN canonicalization questions). The ten conversions
+  that only consume one (`i32.trunc_f32_s` and the other seven `trunc`
+  operators, `i32.reinterpret_f32`, and `i64.reinterpret_f64`) are accepted in
+  unreachable code, where they validate and can never execute;
 - SIMD, threads, reference types (`externref`), exceptions, multiple memories,
   memory64, tail calls, and any later proposal not listed above;
 - a `start` function (initialization is an explicit export, section 3.3);
 - a table with more initial entries than the table limit (section 9.3). Wasm 1.0
   allows at most one table, of `funcref`, and gives the module no way to grow
-  it.
+  it;
+- more types than the type limit, a function type with more parameters or more
+  results than the type-arity limit, more functions than the function limit, a
+  function that declares more locals than the locals limit, a function body that
+  nests blocks deeper than the depth limit, or more control-flow values than the
+  control-flow limit (section 9.3).
 
 A later ABI version may allow more; a module states the version it targets
 (section 11). The likely direction is the deterministic profile of the Wasm
@@ -345,12 +359,13 @@ Wasm type is the concatenation:
 | `out<N>`    | `i32 ptr`            | the host writes exactly `N` bytes; a `u128` result is written as 16 bytes, little-endian                                               |
 | `buf`       | `i32 ptr`, `i32 cap` | the host writes at most `cap` bytes and returns the length; what it writes (an encoded principal, or raw bytes) is stated per function |
 
-| Result   | Wasm result | Meaning                                                                                                                   |
-| -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------- |
-| none     | none        |                                                                                                                           |
-| `len`    | `i32`       | the number of bytes written to the `buf`, with the short-buffer rule of 5.3; `-1` means "none" where the function says so |
-| `status` | `i32`       | `0` for success, otherwise one of the codes listed with the function                                                      |
-| `bool`   | `i32`       | `1` for true, `0` for false                                                                                               |
+| Result   | Wasm result | Meaning                                                                                                                     |
+| -------- | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
+| none     | none        |                                                                                                                             |
+| `len`    | `i32`       | the number of bytes written to the `buf`, with the short-buffer rule of 5.3; `NONE` means "none" where the function says so |
+| `status` | `i32`       | `0` for success, otherwise one of the codes listed with the function                                                        |
+| `bool`   | `i32`       | `1` for true, `0` for false                                                                                                 |
+| `i32`    | `i32`       | an integer, as the function describes                                                                                       |
 
 For example, `stx_burn(amount: u128, from: principal) -> status` is imported
 with Wasm type `(param i64 i64 i32 i32) (result i32)`.
@@ -364,6 +379,12 @@ with Wasm type `(param i64 i64 i32 i32) (result i32)`.
 - An index argument (`token`, `event`, `kind`) outside its range is a
   `bad-host-argument` runtime error.
 - Every host function has a charge (section 9.2).
+- `NONE` is `-2^31`, the least `i32`. Every value a `len` function returns is
+  far shorter than `2^31` bytes (a principal, or a value bounded by a limit of
+  9.3), so no negated length is `NONE`, and a module can always tell "none" from
+  a `buf` that is too short.
+- Only `call` keeps a result that does not fit (5.3); any other function writes
+  nothing to a short `buf`, and the module calls it again with a larger one.
 
 ### 6.2 Functions
 
@@ -444,7 +465,8 @@ frame. Frame-scoped.
 sponsor(out: buf) -> len
 ```
 
-Writes the encoded sponsor, or returns `-1` if the transaction is not sponsored.
+Writes the encoded sponsor, or returns `NONE` if the transaction is not
+sponsored.
 
 ##### `contract`
 
@@ -523,7 +545,7 @@ Whether the chain is a regtest environment.
 
 Lookups of Stacks blocks, tenures, and burn blocks by height. They are total:
 each reports a height the host cannot serve through its result, as status `1` or
-as `-1` for a function that writes a `buf`, and no height is ever a runtime
+as `NONE` for a function that writes a `buf`, and no height is ever a runtime
 error or a reason to drop the transaction. Like the context values, each field
 is its own function, so a later ABI version can add one without changing a
 layout.
@@ -639,9 +661,9 @@ burn_block_pox_addr(height: u128, index: i32, out: buf) -> len
 ```
 
 Writes PoX reward address `index` of the burn block at `height`: its version
-byte, then its hash bytes (at most 32), as raw bytes. Returns `-1` if the height
-is not served or the block has no address at `index`. A block has at most two
-addresses, so an `index` above 1 is `bad-host-argument`.
+byte, then its hash bytes (at most 32), as raw bytes. Returns `NONE` if the
+height is not served or the block has no address at `index`. A block has at most
+two addresses, so an `index` above 1 is `bad-host-argument`.
 
 ##### `burn_block_pox_payout`
 
@@ -664,7 +686,7 @@ longer than the storage value limit (section 9.3), is `bad-host-argument`.
 kv_get(key: bytes, out: buf) -> len
 ```
 
-Writes the value stored under `key`, or returns `-1` if there is no entry.
+Writes the value stored under `key`, or returns `NONE` if there is no entry.
 
 ##### `kv_has`
 
@@ -802,7 +824,7 @@ Changes the owner of `id` from `from` to `to`.
 nft_owner(token: i32, id: bytes, out: buf) -> len
 ```
 
-Writes the encoded owner of `id`, a `principal`, or returns `-1` if `id` does
+Writes the encoded owner of `id`, a `principal`, or returns `NONE` if `id` does
 not exist.
 
 ##### `stx_transfer`
@@ -1147,7 +1169,9 @@ value's bytes as given (4.2). Token state is keyed by contract, token name, and,
 for NFTs, the identifier's bytes. Legacy uses serde JSON for principals in
 token-balance keys and for persisted type metadata; nothing here depends on a
 language's in-memory representation. The concrete key strings and the encoding
-of balances and supplies are the chain's choice, made once.
+of balances and supplies are the chain's choice, made once. Whatever they are,
+state is committed under a fixed-size hash of each key, so the length of a
+storage key or an NFT identifier does not change what is stored.
 
 ### 8.2 Asset map
 
@@ -1328,11 +1352,24 @@ example by caching state, but the charge does not depend on it.
   out. Bulk-memory and table operators (3.1) also consume fuel per byte or
   element they copy, fill, or initialize. Growing memory is charged per page.
 - **Host functions.** Each has a base charge plus a per-byte charge on its
-  inputs and outputs.
-- **Storage.** Reads and writes are charged per access and per byte, priced so
-  that a block spent entirely on them stays within what nodes can read, write,
-  and keep. Writes are priced well above computation for that reason: there is
-  no separate limit on state growth.
+  inputs and outputs. Closing a frame, by `frame_close` or a callee's return, is
+  also charged, before anything is merged or undone, a price per entry the frame
+  holds: each buffered write, asset-map entry, and event (7.1). A commit merges
+  them into the parent and a discard undoes the writes, so the work grows with
+  the frame, and an entry is merged again at each enclosing frame that closes.
+  Module-opened frames have no depth limit (7.3), so no price paid when an entry
+  is recorded can cover its merges.
+- **Storage.** Reads and writes are charged per access and per byte, at four
+  separate prices: per read, per write, per byte read, and per byte written. The
+  bytes are the value's: a storage key or an NFT identifier is charged only as a
+  host-function input, since its length does not change what is stored (8.1).
+  The price of an access covers finding the entry in the chain's state and, for
+  a write, the state the chain adds to hold the entry, whatever the size of its
+  value. An access to a value of bounded size (a balance, a supply, an owner) is
+  charged per access only. The prices are set so that a block spent entirely on
+  storage stays within what nodes can read, write, and keep. Writes are priced
+  well above reads and computation for that reason: there is no separate limit
+  on state growth.
 - **Instantiation.** Each call is charged per byte of the callee module, in
   place of legacy `LoadContract`.
 
@@ -1356,6 +1393,12 @@ are configurable; the schedule and 9.3 fix them, and no node sets its own.
 | Transaction memory          | 64 MiB              | sum over live instances; caps depth × instance memory              |
 | Wasm stack                  | TBD                 | in schedule-defined units, enforced by deploy-time instrumentation |
 | Module size                 | TBD                 | the only bound on a contract's size                                |
+| Types per module            | 4,096               | entries of the type section, duplicates included                   |
+| Type arity                  | 32                  | parameters, and results, of each function type; covers block types |
+| Functions per module        | 10,000              | imported and defined                                               |
+| Locals per function         | 1,024               | locals a body declares; parameters not counted                     |
+| Block nesting depth         | 1,024               | open `block`, `loop`, and `if` frames in a function body           |
+| Control-flow values         | 1,000,000           | per module; values that blocks and branches carry, defined below   |
 | NFT identifier              | 1 MiB               | bytes per identifier                                               |
 | Storage key                 | 1 KiB               | bytes per key                                                      |
 | Storage value               | 1 MiB               | bytes per value                                                    |
@@ -1367,7 +1410,7 @@ are configurable; the schedule and 9.3 fix them, and no node sets its own.
 | Fuel per read-only query    | node's choice       | 9.1                                                                |
 | Event bytes per transaction | TBD                 | live events only (8.3); `events-exceeded` (10.2)                   |
 
-Two of these need care beyond a number:
+Three of these need care beyond a number:
 
 - **Stack.** wasmi's stack limits (value stack height and recursion depth) are
   in the engine's own units, which depend on how it translates code and may
@@ -1377,6 +1420,24 @@ Two of these need care beyond a number:
   maximum.
 - **Memory.** Without a transaction cap, 64 nested instances at 16 MiB each is 1
   GiB. Growth is charged in fuel, and the cap is a runtime error.
+- **Compile cost.** Types per module, type arity, functions per module, locals
+  per function, block nesting depth, and control-flow values bound the work and
+  memory of validating and translating a module, so that both stay in proportion
+  to its size and the per-byte deploy charge (9.2) covers them. Without them a
+  small module can declare tens of thousands of locals in a few bytes, or branch
+  to a label that carries a thousand values. A module over any of them is
+  rejected at deploy (3.1).
+
+  The control-flow values of a module are the sum, over every function body, in
+  reachable and unreachable code alike, of: the parameters plus the results of
+  the block type of each `block`, `loop`, and `if`; the arity of the target
+  label of each `br` and `br_if`; the label arity of every entry of each
+  `br_table`, repeated labels and the default included; and the function's
+  results for each `return`. A label's arity is what a branch to it carries: the
+  results of a `block` or `if`, the parameters of a `loop`, and the function's
+  results for the body's own label. No other instruction counts, `call`,
+  `call_indirect`, `else`, and `end` included, so code whose blocks and branches
+  carry no values counts zero.
 
 ## 10. Outcomes and errors
 
@@ -1576,10 +1637,11 @@ Adopting this proposal changes the following. None of the changes is made yet.
      discarded and the caller receives the error class instead of the
      transaction aborting. This relaxes "there is no catch" (5.3) and needs its
      own analysis against R6 and the language's abort semantics (spec 2.7.2).
-6. **Formal definition** (R8). The host interface in section 6 should be
-   published as one machine-readable file (WIT or a smaller purpose-made format)
-   from which the host bindings, each compiler's import declarations, and the
-   ABI vectors' function list are generated.
+6. **Formal definition** (R8). Answered: the host interface in section 6 is
+   defined by one Rust table, in the `stacks-abi` crate. The host reads it, and
+   each compiler's import declarations and the ABI vectors' function list are
+   generated from it. WIT was not used: its types are not the parameter kinds of
+   6.1, and it implies the component model.
 7. **Converting values in Wasm.** Every entry point decodes its arguments from
    canonical encoding into the module's memory layout, validating them on the
    way (5.4), and encodes its result back; every caller does the same for the
@@ -1591,3 +1653,16 @@ Adopting this proposal changes the following. None of the changes is made yet.
    aligned fields) so that conversion is cheap or unnecessary, at the cost of
    SIP-005 compatibility
    ([08-value-interpretation.md](08-value-interpretation.md) section 3).
+8. **Rewarding released state.** Making writes expensive discourages growing the
+   state; the complement is to reward a transaction for shrinking it, by
+   deleting storage entries or burning NFTs. Nothing here does so yet, for three
+   reasons. A delete does not free anything today: it is a write to the chain's
+   state like any other, so a reward needs a state design in which removing an
+   entry lets nodes drop data, and that design decides what counts as released
+   (entries, value bytes, key bytes). A credit against the transaction's fee is
+   the direct reward, but the whole fee goes to the miner (9.1), so the credit
+   comes out of the miner's fee and a miner can no longer rank a transaction by
+   its rate and limit alone. And measuring what an overwrite releases needs the
+   length of the old value, which costs every `kv_set` a read. Adding the reward
+   later changes the charge formulas and the schedule at an epoch, not any host
+   function's signature.
