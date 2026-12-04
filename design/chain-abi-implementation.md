@@ -239,7 +239,15 @@ stake and PoX-action entries `pox-locking` logs reach Wasm frames untranslated.
   `clarity/src/vm/functions/post_conditions.rs` into `stacks-transactions`. Wasm
   `frame_close(1)`, `as-contract?`, and `restrict-assets?` call it over the same
   map, so each sees the other runtime's movements; for a Wasm frame it looks NFT
-  identifiers up by that hash (2.12).
+  identifiers up by that hash (2.12). An allowance names an NFT of the other
+  runtime by the SIP-005 encoding of its identifier, as a post-condition does. A
+  Wasm frame's allowance lists bytes, and a legacy NFT a legacy callee moves is
+  covered when they are the SIP-005 encoding of its identifier. A legacy frame's
+  allowance lists values, and a Wasm NFT a Wasm callee moves is covered when its
+  identifier is the SIP-005 encoding of one of them, so a legacy allowance
+  cannot name a Wasm identifier that is not a valid SIP-005 encoding (section
+  10). Within one runtime nothing changes: Wasm compares bytes and legacy
+  compares values.
 
 This meets chain ABI 7.2 and 8.4 as written: allowance kinds and the returned
 index (first violated, or 128), post-condition kinds, codes, coverage, the three
@@ -971,6 +979,7 @@ Changes to 07 and 08 this design relies on. E6 applies them.
 | 07 7.3                            | Contract unit; depth 64                                                                     | Legacy-to-legacy keeps the (contract, function) rule; depth counts frames of both runtimes                                                                                                                                                                                                                            | Deployed legacy behaviour                                  |
 | 07 7.1, 8.3                       | "Events of a read-only frame are kept"; events named from the interface                     | A legacy `print` inside a Wasm transaction is a contract event named `print`; a legacy callee's read-only calls drop their events as legacy does                                                                                                                                                                      | Legacy callees still print                                 |
 | 07 8.2, 8.3                       | "Every asset operation records an entry: kind (transfer, mint, burn)"                       | Not inside a legacy callee: in a Wasm transaction it records what legacy records, with no mint entries and token burns merged into transfers; its asset events are legacy's (2.7)                                                                                                                                     | Legacy recording unchanged                                 |
+| 07 7.2                            | "Each moved identifier must be listed, compared by bytes"                                   | A legacy NFT is named by the SIP-005 encoding of its identifier; a legacy frame's allowance covers a Wasm NFT whose identifier is the SIP-005 encoding of a listed value                                                                                                                                              | Legacy identifiers and allowances are values               |
 | 07 8.4; 08 7.3                    | A post-condition names an identifier "by the same bytes"                                    | Only an identifier that is a valid SIP-005 encoding can be named, since the wire carries a value                                                                                                                                                                                                                      | Wire format unchanged                                      |
 | 07 9.1, 9.3, 10.1                 | "A block has one fuel limit"; "Fuel per block"; "does not fit the block"                    | One fuel limit per tenure, reset by a full tenure extend; legacy transactions consume fuel by the conversion of 2.13                                                                                                                                                                                                  | Nakamoto budgets per tenure                                |
 | 07 9.1, 10.1                      | Maximum fee `fuel-limit × fuel-rate / 10^6`; the invalid list                               | The maximum fee is rounded up; one over `u64`, and a deploy to an existing name, are invalid (2.4, 2.8)                                                                                                                                                                                                               | Fee field is `u64`; names checked where legacy checks them |
