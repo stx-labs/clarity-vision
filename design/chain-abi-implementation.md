@@ -351,6 +351,8 @@ An accepted module runs in a public frame (3.5 step 3), and everything is
 written inside it: commitment and module (2.4), a zero supply per declared FT,
 then instantiation and `init`. A runtime error discards the frame, so nothing is
 stored. Without `init` the frame still opens and post-conditions are evaluated.
+Closing the frame is charged per entry (2.12), before post-conditions are
+evaluated.
 
 ### 2.11 Stack bound by instrumentation
 
@@ -436,7 +438,16 @@ largest such value.
   whose cost already grows with the identifier's size. Equal hashes stand for
   equal bytes, as in the state key. Legacy's list search would compare every
   moved identifier, byte by byte, with every listed one at each level, and the
-  descriptor does not bound how many it lists.
+  descriptor does not bound how many it lists. The outermost frame is charged
+  the same way on the transaction path: the host charges the entry point's frame
+  when its `result_set` closes it, and a deploy charges `init`'s frame when it
+  closes (2.10), in both cases before post-conditions are evaluated. Neither is
+  a charge of `result_set`, which also closes the frames of Wasm callees that
+  `call` pays for. Post-conditions have no charge of their own (chain ABI 9.2),
+  so `check_transaction_postconditions` reads each post-condition and each
+  asset-map entry a bounded number of times: an NFT post-condition finds its
+  identifier among the principal's moved ones by the identifier's hash, as an
+  allowance check does, not by a search of the list.
 - **Existence.** `kv_has` is charged a read without the value's length (chain
   ABI 6.2), and `kv_delete` a read and a write, and neither reads more: they
   look the key up as `kv_get` does, pending writes first unless under
