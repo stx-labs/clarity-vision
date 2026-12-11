@@ -230,6 +230,11 @@ an `int` literal (`size_term_bare_numeral`): it parses, LX6 bounds it, and like
 any `int` where a `uint` is required it is a type error (5.4, C11). The
 contract-literal type below has no rule: it cannot be written in source.
 
+In `(trait X)`, `X` is a trait identifier literal, `.c.t` or `'SP....c.t`, or a
+bare name. A bare name names a trait of this contract, defined with
+`define-trait` (2.4.1); a bare name that names no such trait is a static error
+(5.4, C19). A trait of another contract is written with its literal.
+
 Meaning of each type:
 
 | Type               | Values                                                                                                                                                                                                                                                                                                                          |
@@ -642,7 +647,9 @@ expression and type, and `key-type` and `value-type` the two storable types of
 `define_map`, in that order. A trait signature names its functions with
 `foreign_function_name`, so a function name there may be a keyword (2.5.1): such
 a trait describes a contract written in another source language, and a vNEXT
-contract, whose `define-public` names are binding names, cannot implement it.
+contract, whose `define-public` names are binding names, cannot implement it. A
+trait names each function once: two signatures with the same name in one
+`define-trait` are a static error (5.4, C17).
 
 Parameter names within one definition MUST be distinct (a duplicate is a static
 error, not a runtime one). A function body is a non-empty sequence of
