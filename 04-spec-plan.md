@@ -152,6 +152,12 @@ implementations keep room to improve:
 - **Error text.** A compile-error vector names the class of error (an arity
   mismatch, an undefined name, a read-only violation), not a message. Messages
   are a tool's own concern.
+- **Which error.** A contract may break several rules. Its errors are reported
+  phase by phase, and within a phase any one of them is conforming
+  ([spec/05-grammar.md](spec/05-grammar.md) section 5.4), so a compile-error
+  vector for such a contract lists every class it has, and an implementation
+  passes when it reports one of them. A vector meant to exercise one rule uses
+  a contract that breaks only that rule.
 
 ### How rules and vectors bind each other
 

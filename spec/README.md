@@ -114,7 +114,7 @@ feature and is specified as such.
   `<section>-<n>`, numbered in order of appearance within the section, and
   vectors cite that identifier. Identifiers are assigned at that point and not
   before, so that a moving draft is not renumbered. The labels of chapter 5
-  (T1-T4, W1, LX1-LX7, C1-C15) only name the side conditions of the grammar so
+  (T1-T4, W1, LX1-LX7, C1-C19) only name the side conditions of the grammar so
   that its tables and rule comments can refer to them; they are not rule
   identifiers in this sense.
 - **Open questions.** Each chapter ends with its open questions. One tagged

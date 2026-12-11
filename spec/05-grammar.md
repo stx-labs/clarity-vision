@@ -140,11 +140,33 @@ for; it is not exhaustive, and chapters 2 and 3 state every static rule.
 | C13  | Two parameters with the same name in one definition (2.4.1).                                                                                                                                                                                    |
 | C14  | An argument in a reference-kind position that is not a definition of the matching kind (2.3.7).                                                                                                                                                 |
 | C15  | Two fields with the same name in one tuple constructor or tuple type (2.5.6, 2.3.1).                                                                                                                                                            |
+| C16  | A `define-trait` function whose result type is not a `response` type (2.4.1).                                                                                                                                                                   |
+| C17  | Two functions with the same name in one `define-trait` (2.4.1).                                                                                                                                                                                 |
+| C18  | A cycle in the definition graph: recursion, a recursive type alias or a recursive constant (2.4.3).                                                                                                                                             |
+| C19  | A bare name in `(trait X)` that names no `define-trait` of the contract (2.3.1).                                                                                                                                                                |
 
 Typing, the arity of applications, overload resolution, reference-kind matching
 and which calls accept a spread argument (2.6.5) are also left to the type
 checker; the grammar already fixes the arity of every special form and of the
 seven dedicated primitive forms, and makes a spread the last argument.
+
+**A contract with several errors.** A contract is rejected when it has a parse
+error (T4) or a static error, and its errors are reported phase by phase. If it
+has a parse error, it is rejected before any type checking and is reported by
+one of its parse errors; otherwise it is reported by one of its static errors.
+Within a phase the errors form a set, with no order among them: every rule of
+that phase the contract breaks, whether or not the table above names it. A
+fault that breaks two rules puts both errors in the set: `(+ n)` is both an
+arity mismatch and a call that no candidate admits (2.6.2). An error is where a
+rule is broken, not where its effects reach: a definition that breaks no rule
+itself, but cannot be checked because one it depends on has an error (such as a
+function whose result type cannot be inferred because a function it calls names
+an undefined function), adds no error of its own. A conforming compiler reports
+at least one error of the first phase that has any, and any one of them is
+conforming. This specification does not fix the order in which a compiler
+checks the rules, so two conforming compilers may report different errors for
+the same contract. A compile-error conformance vector for such a contract
+accepts each of them ([../04-spec-plan.md](../04-spec-plan.md)).
 
 ## 5.5 The standard library
 
