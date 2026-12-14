@@ -143,7 +143,7 @@ for; it is not exhaustive, and chapters 2 and 3 state every static rule.
 | C16  | A `define-trait` function whose result type is not a `response` type (2.4.1).                                                                                                                                                                   |
 | C17  | Two functions with the same name in one `define-trait` (2.4.1).                                                                                                                                                                                 |
 | C18  | A cycle in the definition graph: recursion, a recursive type alias or a recursive constant (2.4.3).                                                                                                                                             |
-| C19  | A bare name in `(trait X)` that names no `define-trait` of the contract (2.3.1).                                                                                                                                                                |
+| C19  | A bare trait name, in `(trait X)` or `(impl-trait X)`, that names no `define-trait` of the contract (2.3.1).                                                                                                                                    |
 
 Typing, the arity of applications, overload resolution, reference-kind matching
 and which calls accept a spread argument (2.6.5) are also left to the type

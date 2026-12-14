@@ -230,10 +230,11 @@ an `int` literal (`size_term_bare_numeral`): it parses, LX6 bounds it, and like
 any `int` where a `uint` is required it is a type error (5.4, C11). The
 contract-literal type below has no rule: it cannot be written in source.
 
-In `(trait X)`, `X` is a trait identifier literal, `.c.t` or `'SP....c.t`, or a
-bare name. A bare name names a trait of this contract, defined with
-`define-trait` (2.4.1); a bare name that names no such trait is a static error
-(5.4, C19). A trait of another contract is written with its literal.
+A trait identifier, in `(trait X)` and in `(impl-trait X)` (2.4.1), is a trait
+identifier literal, `.c.t` or `'SP....c.t`, or a bare name, which names a trait
+of this contract (2.2). A bare name that names no `define-trait` of the contract
+is a static error (5.4, C19); a trait of another contract is written with its
+literal.
 
 Meaning of each type:
 
