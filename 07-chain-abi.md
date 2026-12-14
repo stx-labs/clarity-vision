@@ -385,7 +385,8 @@ with Wasm type `(param i64 i64 i32 i32) (result i32)`.
   a `buf` that is too short.
 - Only `call` keeps a result that does not fit (5.3); any other function writes
   nothing to a short `buf`, and the module calls it again with a larger one.
-  Either way the short `buf` is charged nothing for the value (9.2).
+  Either way the short `buf` has no output charge for the value; a storage read
+  still pays its per-byte read charge, since the value is read either way (9.2).
 
 ### 6.2 Functions
 
@@ -1373,16 +1374,15 @@ example by caching state, but the charge does not depend on it.
 - **Storage.** Reads and writes are charged per access and per byte, at four
   separate prices: per read, per write, per byte read, and per byte written. The
   bytes are the value's: a storage key or an NFT identifier is charged only as a
-  host-function input, since its length does not change what is stored (8.1).
-  A read is charged for every byte of the value, whether or not it fits the
-  `buf`, since the value is read either way.
-  The price of an access covers finding the entry in the chain's state and, for
-  a write, the state the chain adds to hold the entry, whatever the size of its
-  value. An access to a value of bounded size (a balance, a supply, an owner) is
-  charged per access only. The prices are set so that a block spent entirely on
-  storage stays within what nodes can read, write, and keep. Writes are priced
-  well above reads and computation for that reason: there is no separate limit
-  on state growth.
+  host-function input, since its length does not change what is stored (8.1). A
+  read is charged for every byte of the value, whether or not it fits the `buf`,
+  since the value is read either way. The price of an access covers finding the
+  entry in the chain's state and, for a write, the state the chain adds to hold
+  the entry, whatever the size of its value. An access to a value of bounded
+  size (a balance, a supply, an owner) is charged per access only. The prices
+  are set so that a block spent entirely on storage stays within what nodes can
+  read, write, and keep. Writes are priced well above reads and computation for
+  that reason: there is no separate limit on state growth.
 - **Instantiation.** Each call is charged per byte of the callee module, in
   place of legacy `LoadContract`.
 
