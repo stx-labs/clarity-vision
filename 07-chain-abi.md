@@ -1161,6 +1161,12 @@ only `read-only` callees. A `call` with `read_only` set (5.3) applies the same
 callee check from any frame. Legacy checks storage writes at runtime but relies
 on analysis for asset functions; here every mutation is checked.
 
+The read-only check comes before a function's own checks: a storage write or
+asset mutation called in a read-only frame is a `read-only-violation` whatever
+its arguments, so `ft_set_cap` there does not fail as a call outside `init`
+(6.2). `frame_open` checks its `kind` (6.1) first, since the rule depends on it,
+then the read-only rule, then the descriptor (7.2).
+
 ## 8. State and effects
 
 ### 8.1 State layout
