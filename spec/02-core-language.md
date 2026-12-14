@@ -357,14 +357,43 @@ of contract literals meant as trait values therefore states the trait once:
 `(list (as (trait X) .a) .b .c)` has type `(list 3 (trait X))` when all three
 implement `X`.
 
-Two types **meet** when some type that does not mention `never` is a subtype of
-both. Outside the principal-like types this is exactly the condition under which
-`lub` is defined: types of the same shape meet, and types of different shapes do
-not. Among the principal-like types, `principal` meets every one of them, a
-contract literal meets itself and every trait it conforms to, two different
-contract literals do not meet, and two trait types meet when no function is
-required by both with different signatures, since a contract could then
-implement both. Overloads of a name are required not to meet (2.6.2).
+Overloads of a name are required not to **meet** (2.6.2), so that two of them
+admit the same call only when an argument's type mentions `never`. Two types
+meet by these rules, which apply at any depth:
+
+- `never` meets every type.
+- Types of different shapes do not meet. Types of the same shape meet when their
+  components meet, whatever their bounds: `int`, `uint` and `bool` each meet
+  themselves; two buffer types meet, and so do two `string-ascii` or two
+  `string-utf8` types; two list types meet when their element types meet;
+  `(optional S)` and `(optional T)` meet when `S` and `T` meet; two response
+  types meet when their `ok` types meet and their `err` types meet; two tuple
+  types with exactly the same field names meet when the types of each field
+  meet.
+- Among the principal-like types, `principal` meets every one of them, a
+  contract literal meets itself and every trait it conforms to, and two
+  different contract literals do not meet.
+- Two trait types meet when one contract could conform to both
+  ([../08-value-interpretation.md](../08-value-interpretation.md) section 5.2):
+  for every function name both traits require, the two signatures have the same
+  number of parameters, and at each position the `lub` of the two parameter
+  types is defined. A contract whose function takes those `lub`s conforms to
+  both. Kinds and result types do not prevent it: a `read-only` implementation
+  satisfies a trait that marks the function `read-only` and one that does not,
+  and `(response never never)` is a subtype of the result type of both.
+
+Meet is not the same as having a common subtype that does not mention `never`.
+Two types that do not meet have no such subtype, so definitions that do not
+overlap can both admit an argument only when its type mentions `never` (2.6.2).
+The converse does not hold: `never` meets `int`, and `(list 0 never)` meets
+`(list 3 int)`, although every type below both mentions `never`. Overloads on
+such types are rejected where they are written, since calls would otherwise be
+ambiguous at every use: with definitions on `(response int never)` and
+`(response int uint)`, every call with `(ok 1)` is admitted by both. For types
+that contain no principal-like type at any depth, two types meet exactly when
+their `lub` is defined. With principal-like types inside, `lub` does not decide:
+`(optional (trait X))` and `(optional (trait Y))` have the `lub`
+`(optional principal)`, and meet only when `(trait X)` and `(trait Y)` do.
 
 Because tuple subtyping requires identical field sets, every runtime tuple has
 exactly the fields of its static type. There are no hidden fields, so no value
@@ -1237,15 +1266,23 @@ name is called:
 
 (define-private (note (e (event (buff 4)))) ...)
 (define-private (note (e (event (buff 8)))) ...)         ;; error: an event of (buff 8) fits both
+
+(define-trait narrow ((read ((buff 4)) (response bool uint))))
+(define-trait wide ((read ((buff 8)) (response bool uint))))
+(define-private (check (r (trait narrow))) ...)
+(define-private (check (r (trait wide))) ...)            ;; error: a read on (buff 8) implements both
 ```
 
 Neither parameter type of `first` is a subtype of the other, but the two still
-meet. Definitions whose parameters differ in shape at some position, such as
-`int` and `uint`, `optional` and `response`, or a list and a `buff`, never
-overlap; the prelude's overloads are all of this kind. Definitions that do not
-overlap can still both admit an argument whose type mentions `never`: one on
-`(list 5 (buff 4))` and one on `(list 3 uint)` both admit `(list)`, and such a
-call is an ambiguity error as above.
+meet. Likewise `narrow` and `wide` require `read` with different signatures, but
+a contract whose `read` takes `(buff 8)` conforms to both, so `(check .reader)`
+with such a contract `reader` would be admitted by both definitions. Definitions
+whose parameters differ in shape at some position, such as `int` and `uint`,
+`optional` and `response`, or a list and a `buff`, never overlap; the prelude's
+overloads are all of this kind. Definitions that do not overlap can still both
+admit an argument whose type mentions `never`: one on `(list 5 (buff 4))` and
+one on `(list 3 uint)` both admit `(list)`, and such a call is an ambiguity
+error as above.
 
 The same rule applies to a name passed as a `(function (Q1 ... Qk) R)` argument.
 Its candidates are the definitions of that name that can be named at `k`
