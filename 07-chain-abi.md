@@ -98,9 +98,10 @@ the version is below 32, a contract name is valid (2.1), and no bytes remain.
 
 ## 3. Module format
 
-A deployed contract is one Wasm module. The chain stores the module bytes and
-nothing else; any compiled or cached form of it is node-local and never
-consensus data.
+A deployed contract is one Wasm module. The module bytes are the only form of
+its code that is consensus data: the chain stores them and commits to their hash
+(`contract_hash`, 6.2), and any compiled or cached form of the module is
+node-local.
 
 ### 3.1 Wasm profile
 
