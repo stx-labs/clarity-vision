@@ -312,24 +312,29 @@ host (section numbers in it are the ABI's):
 1. Size within the module limit (9.3), set below the 2 MiB block limit.
 2. Parse and validate with wasmparser, at one exact version pinned in the
    workspace, with the features of 2.2. Validity is what that version accepts:
-   it rejects a second table or memory, imported ones included, and with floats
-   off it still accepts the ten conversions that only consume a float in
-   unreachable code (chain ABI 3.1).
+   it rejects a second table or memory, imported ones included.
 3. Profile: no `start`; the table, if any, within the table limit; one memory
    defined by the module, maximum within the instance limit, exported as
    `memory` (3.1, 3.2). A module with no memory, or only an imported one, is
-   rejected here. Then the limits that bound compile cost (9.3): functions per
-   module, locals per function, block nesting depth, and control-flow values.
-   The type-count and type-arity limits are the rules checked out of order: they
-   are judged on the type section as the parser reads it, after the size check
-   and before step 2. The section's declared count is compared with the type
-   limit first, then each type's arity in order, and a module over either is
-   rejected with reason `profile` even if it is otherwise invalid. If the type
-   section cannot be parsed up to the offending type, step 2 decides and the
-   reason is `invalid-wasm`. Validating a body costs time in proportion to the
-   arity of the types it uses, and validating a type section costs memory in
-   proportion to its count, so checking these first keeps the cost of a rejected
-   deploy in proportion to its size.
+   rejected here. No instruction with an `f32` or `f64` operand or result, in
+   any function body (3.1): the pass rejects every floating-point opcode itself,
+   on the walk over each body that the limits below already make, so the rule
+   does not rest on where the validator checks. With floats off, the pinned
+   validator still accepts, in unreachable code, the ten conversions that only
+   consume a float (the eight `trunc` operators, `i32.reinterpret_f32`, and
+   `i64.reinterpret_f64`); those are the modules only this check rejects. Then
+   the limits that bound compile cost (9.3): functions per module, locals per
+   function, block nesting depth, and control-flow values. The type-count and
+   type-arity limits are the rules checked out of order: they are judged on the
+   type section as the parser reads it, after the size check and before step 2.
+   The section's declared count is compared with the type limit first, then each
+   type's arity in order, and a module over either is rejected with reason
+   `profile` even if it is otherwise invalid. If the type section cannot be
+   parsed up to the offending type, step 2 decides and the reason is
+   `invalid-wasm`. Validating a body costs time in proportion to the arity of
+   the types it uses, and validating a type section costs memory in proportion
+   to its count, so checking these first keeps the cost of a rejected deploy in
+   proportion to its size.
 4. Imports: each from `stacks-abi-v1` with the name and type the host-interface
    table gives (3.2).
 5. Custom sections: exactly the allowed set, each at most once, with

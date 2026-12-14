@@ -110,11 +110,9 @@ operators).
 
 Rejected at deploy:
 
-- all floating-point types, and every instruction that produces or operates on a
-  floating-point value (no NaN canonicalization questions). The ten conversions
-  that only consume one (`i32.trunc_f32_s` and the other seven `trunc`
-  operators, `i32.reinterpret_f32`, and `i64.reinterpret_f64`) are accepted in
-  unreachable code, where they validate and can never execute;
+- all floating-point types, and every instruction with an `f32` or `f64` operand
+  or result, in reachable and unreachable code alike (no NaN canonicalization
+  questions);
 - SIMD, threads, reference types (`externref`), exceptions, multiple memories,
   memory64, tail calls, and any later proposal not listed above;
 - a `start` function (initialization is an explicit export, section 3.3);
