@@ -4,7 +4,7 @@
    The syntax of Clarity vNEXT source text.  Chapter 5 (05-grammar.md) is the
    reading guide: notation, the two levels, tokenization (T1-T4), the layout
    rule (W1), the lexical checks (LX1-LX7) and the rules left to the type
-   checker (C1-C15).  Rule comments cite sections of 02-core-language.md
+   checker (C1-C19).  Rule comments cite sections of 02-core-language.md
    (2.x) and 03-primitives.md (3.x).
    ========================================================================== *)
 
