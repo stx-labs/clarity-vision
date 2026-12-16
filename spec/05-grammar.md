@@ -133,7 +133,7 @@ for; it is not exhaustive, and chapters 2 and 3 state every static rule.
 | C6   | A type or size variable outside `define-private` and `define-macro`, or one that occurs in no parameter type (2.3.5).                                                                                                                           |
 | C7   | A macro value parameter referenced more than once (2.6.3).                                                                                                                                                                                      |
 | C8   | More than 128 allowances in one `as-contract?` or `restrict-assets?` (2.8).                                                                                                                                                                     |
-| C9   | A `match` arm pair that is not the pair the scrutinee type requires, or a scrutinee of type `never` (2.5.3).                                                                                                                                    |
+| C9   | A `match` whose scrutinee type is not the one its arm pair requires: another type of the table, `never`, or a type not in the table (2.5.3).                                                                                                    |
 | C10  | A bare trait name in type position; the type is written `(trait X)` (2.3.1, 2.3.5).                                                                                                                                                             |
 | C11  | A bare `int` literal where a size term is expected: `(as-max-len? s 4)` is a type error, `(as-max-len? s u4)` is not (2.3.1).                                                                                                                   |
 | C12  | A name in a size position (`type_size` or `size_term`) that is not a size variable or a static `uint` constant, such as a `let`-bound variable (2.3.1, 2.3.5).                                                                                  |
@@ -150,14 +150,19 @@ and which calls accept a spread argument (2.6.5) are also left to the type
 checker; the grammar already fixes the arity of every special form and of the
 seven dedicated primitive forms, and makes a spread the last argument.
 
-**A contract with several errors.** A contract is rejected when it has a parse
-error (T4) or a static error, and its errors are reported phase by phase. If it
-has a parse error, it is rejected before any type checking and is reported by
-one of its parse errors; otherwise it is reported by one of its static errors.
+**A contract with several errors.** A contract is rejected when its version
+declaration names a version the compiler does not implement (2.4.0), when it has
+a parse error (T4), or when it has a static error, and its errors are reported
+phase by phase. The version comes first, since it selects the grammar and the
+rules: a contract whose declaration parses and names such a version is reported
+by that error alone, and its other forms are not read. Otherwise, if it has a
+parse error, it is rejected before any type checking and is reported by one of
+its parse errors; otherwise it is reported by one of its static errors.
 Within a phase the errors form a set, with no order among them: every rule of
 that phase the contract breaks, whether or not the table above names it. A
 fault that breaks two rules puts both errors in the set: `(+ n)` is both an
-arity mismatch and a call that no candidate admits (2.6.2). An error is where a
+arity mismatch and a call that no candidate admits (2.6.2). Each error has a
+class (2.4.6). An error is where a
 rule is broken, not where its effects reach: a definition that breaks no rule
 itself, but cannot be checked because one it depends on has an error (such as a
 function whose result type cannot be inferred because a function it calls names

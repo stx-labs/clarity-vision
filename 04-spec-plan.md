@@ -149,9 +149,10 @@ implementations keep room to improve:
 - **Module bytes.** A language vector never states what Wasm a compiler emits,
   only how the result behaves. Byte-exactness is the job of golden build
   vectors, and only for one release at a time.
-- **Error text.** A compile-error vector names the class of error (an arity
-  mismatch, an undefined name, a read-only violation), not a message. Messages
-  are a tool's own concern.
+- **Error text.** A compile-error vector names the class of error
+  (`arity-mismatch`, `undefined-name`, `read-only-violation`; the classes are
+  listed in [spec/02-core-language.md](spec/02-core-language.md) section 2.4.6),
+  not a message. Messages are a tool's own concern.
 - **Which error.** A contract may break several rules. Its errors are reported
   phase by phase, and within a phase any one of them is conforming
   ([spec/05-grammar.md](spec/05-grammar.md) section 5.4), so a compile-error
