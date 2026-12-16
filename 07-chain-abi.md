@@ -387,6 +387,30 @@ with Wasm type `(param i64 i64 i32 i32) (result i32)`.
   Either way the short `buf` has no output charge for the value; a storage read
   still pays its per-byte read charge, since the value is read either way (9.2).
 
+A call to a host function is checked and charged in a fixed order. The first
+step that fails ends the call with its runtime error, and that class is the one
+in the receipt (10.2):
+
+1. The base charge and the per-byte charge on the inputs (9.2), computed from
+   the lengths the call names before any memory is read, whether or not those
+   ranges lie inside the memory. A charge above the fuel left is
+   `budget-exceeded`.
+2. The checks of this section, on every parameter, outputs included: ranges,
+   index arguments, and the decoding of each `principal`. A failure is
+   `bad-host-argument`.
+3. The read-only rule (7.4). A failure is `read-only-violation`.
+4. The function's own checks and its work (6.2; for `call`, the steps of 5.3).
+   Checks that read no chain state come first. Every other charge (per storage
+   access and byte, per frame entry, per byte of an instantiated module, and per
+   output byte) is taken when the function reaches the work it pays for, before
+   that work is done and before any check that depends on it; a charge above the
+   fuel left is `budget-exceeded` there.
+
+So `kv_set` in a read-only frame, with a key outside the memory and too little
+fuel for its base and input charge, is `budget-exceeded` and pays its whole
+limit (9.1); with enough fuel it is `bad-host-argument`; and with the key in
+range it is `read-only-violation`.
+
 ### 6.2 Functions
 
 Each function is given by its signature in the notation of 6.1, then its
@@ -1161,11 +1185,13 @@ only `read-only` callees. A `call` with `read_only` set (5.3) applies the same
 callee check from any frame. Legacy checks storage writes at runtime but relies
 on analysis for asset functions; here every mutation is checked.
 
-The read-only check comes before a function's own checks: a storage write or
-asset mutation called in a read-only frame is a `read-only-violation` whatever
-its arguments, so `ft_set_cap` there does not fail as a call outside `init`
-(6.2). `frame_open` checks its `kind` (6.1) first, since the rule depends on it,
-then the read-only rule, then the descriptor (7.2).
+The read-only check comes after the base and input charge and the checks of 6.1,
+and before a function's own checks (6.1 gives the whole order): a storage write
+or asset mutation whose arguments pass 6.1 is a `read-only-violation` in a
+read-only frame whatever else is wrong with the call, so `ft_set_cap` there does
+not fail as a call outside `init` (6.2). For `frame_open`, `kind` is an index
+argument checked under 6.1, which the rule depends on, and the descriptor (7.2)
+is checked after the rule.
 
 ## 8. State and effects
 
