@@ -398,7 +398,7 @@ in the receipt (10.2):
 2. The checks of this section, on every parameter, outputs included: ranges,
    index arguments, and the decoding of each `principal`. A failure is
    `bad-host-argument`.
-3. The read-only rule (7.4). A failure is `read-only-violation`.
+3. The read-only rule (7.4 except `call`). A failure is `read-only-violation`.
 4. The function's own checks and its work (6.2; for `call`, the steps of 5.3).
    Checks that read no chain state come first. Every other charge (per storage
    access and byte, per frame entry, per byte of an instantiated module, and per
