@@ -143,7 +143,7 @@ for; it is not exhaustive, and chapters 2 and 3 state every static rule.
 | C16  | A `define-trait` function whose result type is not a `response` type (2.4.1).                                                                                                                                                                   |
 | C17  | Two functions with the same name in one `define-trait` (2.4.1).                                                                                                                                                                                 |
 | C18  | A cycle in the definition graph: recursion, a recursive type alias or a recursive constant (2.4.3).                                                                                                                                             |
-| C19  | A bare trait name, in `(trait X)` or `(impl-trait X)`, that names no `define-trait` of the contract (2.3.1).                                                                                                                                    |
+| C19  | A trait identifier, in `(trait X)` or `(impl-trait X)`, that names no trait: no `define-trait` of that name in this contract, or no trait of that name in the `abi.types` of another contract (2.3.1).                                          |
 
 Typing, the arity of applications, overload resolution, reference-kind matching
 and which calls accept a spread argument (2.6.5) are also left to the type
@@ -157,21 +157,20 @@ phase by phase. The version comes first, since it selects the grammar and the
 rules: a contract whose declaration parses and names such a version is reported
 by that error alone, and its other forms are not read. Otherwise, if it has a
 parse error, it is rejected before any type checking and is reported by one of
-its parse errors; otherwise it is reported by one of its static errors.
-Within a phase the errors form a set, with no order among them: every rule of
-that phase the contract breaks, whether or not the table above names it. A
-fault that breaks two rules puts both errors in the set: `(+ n)` is both an
-arity mismatch and a call that no candidate admits (2.6.2). Each error has a
-class (2.4.6). An error is where a
-rule is broken, not where its effects reach: a definition that breaks no rule
-itself, but cannot be checked because one it depends on has an error (such as a
-function whose result type cannot be inferred because a function it calls names
-an undefined function), adds no error of its own. A conforming compiler reports
-at least one error of the first phase that has any, and any one of them is
-conforming. This specification does not fix the order in which a compiler
-checks the rules, so two conforming compilers may report different errors for
-the same contract. A compile-error conformance vector for such a contract
-accepts each of them ([../04-spec-plan.md](../04-spec-plan.md)).
+its parse errors; otherwise it is reported by one of its static errors. Within a
+phase the errors form a set, with no order among them: every rule of that phase
+the contract breaks, whether or not the table above names it. A fault that
+breaks two rules puts both errors in the set: `(+ n)` is both an arity mismatch
+and a call that no candidate admits (2.6.2). Each error has a class (2.4.6). An
+error is where a rule is broken, not where its effects reach: a definition that
+breaks no rule itself, but cannot be checked because one it depends on has an
+error (such as a function whose result type cannot be inferred because a
+function it calls names an undefined function), adds no error of its own. A
+conforming compiler reports at least one error of the first phase that has any,
+and any one of them is conforming. This specification does not fix the order in
+which a compiler checks the rules, so two conforming compilers may report
+different errors for the same contract. A compile-error conformance vector for
+such a contract accepts each of them ([../04-spec-plan.md](../04-spec-plan.md)).
 
 ## 5.5 The standard library
 
